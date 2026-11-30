@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use git2::{Index, Repository, Status, StatusEntry, StatusOptions};
+use git2::{Index, Repository, Status, StatusEntry, StatusOptions, Statuses};
 
 use super::repo::{self, GitError};
 use super::types::{GitPath, Mark, failed};
@@ -64,16 +64,7 @@ pub struct StatusRead {
 pub fn read(dir: &Path) -> Result<StatusRead, GitError> {
     let fail = failed("read the changes", dir);
     let repo = repo::open(dir)?;
-    let mut options = StatusOptions::new();
-    options
-        .include_untracked(true)
-        .recurse_untracked_dirs(true)
-        .include_ignored(true)
-        .recurse_ignored_dirs(false)
-        .exclude_submodules(true)
-        .renames_head_to_index(true)
-        .renames_index_to_workdir(true);
-    let statuses = repo.statuses(Some(&mut options)).map_err(&fail)?;
+    let statuses = statuses_with_renames(&repo).map_err(&fail)?;
     let mut changes = Vec::new();
     let mut ignored = Vec::new();
     for entry in statuses.iter() {
@@ -88,6 +79,44 @@ pub fn read(dir: &Path) -> Result<StatusRead, GitError> {
     ignored.extend(ignored_in_tracked_folders(&repo, &index).map_err(&fail)?);
     let tree = tree_of(&changes, ignored, &index);
     Ok(StatusRead { changes: Arc::new(changes), tree: Arc::new(tree) })
+}
+
+/// The most deleted × added pairs a rename search compares by content, staged and unstaged each; past it a rename
+/// shows as a deletion and an addition. Each pair costs comparing two files' fingerprints: 744 deleted files against
+/// 4,700 untracked ones took libgit2 ~30 s, which `git status` avoids by not pairing untracked files at all.
+const MAX_RENAME_PAIRS: usize = 50_000;
+
+/// The statuses, with renames found on each side (staged, unstaged) that has from 1 to [`MAX_RENAME_PAIRS`] pairs.
+/// A side's pairs are counted from a read without renames, which serves as it is when neither side qualifies.
+fn statuses_with_renames(repo: &Repository) -> Result<Statuses<'_>, git2::Error> {
+    let plain = repo.statuses(Some(&mut status_options()))?;
+    let affordable = |pairs: usize| (1..=MAX_RENAME_PAIRS).contains(&pairs);
+    let staged = affordable(rename_pairs(&plain, Status::INDEX_DELETED, Status::INDEX_NEW));
+    let unstaged = affordable(rename_pairs(&plain, Status::WT_DELETED, Status::WT_NEW));
+    if staged || unstaged {
+        let mut options = status_options();
+        options.renames_head_to_index(staged).renames_index_to_workdir(unstaged);
+        return repo.statuses(Some(&mut options));
+    }
+    Ok(plain)
+}
+
+/// Untracked folders walked, ignored ones one entry each, no renames.
+fn status_options() -> StatusOptions {
+    let mut options = StatusOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_ignored(true)
+        .recurse_ignored_dirs(false)
+        .exclude_submodules(true);
+    options
+}
+
+/// How many (deleted, added) pairs a rename search on one side would compare.
+fn rename_pairs(statuses: &Statuses<'_>, deleted: Status, added: Status) -> usize {
+    let count = |wanted: Status| statuses.iter().filter(|entry| entry.status().intersects(wanted)).count();
+    count(deleted).saturating_mul(count(added))
 }
 
 /// What git ignores inside the ignored folders the index has files in: a status that does not walk ignored folders
@@ -197,41 +226,86 @@ impl TrackedFolders<'_> {
 /// How long a read serves the readers that accept it.
 const KEEP_READS: Duration = Duration::from_secs(10);
 
+/// A read taking this long rests its checkout: it serves every reader until [`SLOW_READ_REST`] times its length has
+/// passed after it ended, at most [`MAX_REST`]. Polling a checkout whose status takes 30 s would otherwise keep a
+/// core busy for as long as it is shown.
+const SLOW_READ: Duration = Duration::from_secs(1);
+const SLOW_READ_REST: u32 = 4;
+const MAX_REST: Duration = Duration::from_secs(300);
+
+#[derive(Clone)]
 struct SharedRead {
     started: Instant,
     result: Arc<OnceLock<Result<StatusRead, GitError>>>,
+    /// set when the read ends: until when it serves readers that want a newer one
+    rest_until: Arc<OnceLock<Instant>>,
+}
+
+impl SharedRead {
+    fn start(now: Instant) -> Self {
+        Self { started: now, result: Arc::new(OnceLock::new()), rest_until: Arc::new(OnceLock::new()) }
+    }
+
+    /// Reads `dir` for the readers waiting on it.
+    fn run(&self, dir: &Path) {
+        let read = std::panic::catch_unwind(|| read(dir));
+        let _ = self.rest_until.set(rest_until(self.started, Instant::now()));
+        let failed = || Err(GitError { operation: "read the changes".to_owned(), dir: dir.to_path_buf(), message: "the read panicked".to_owned() });
+        // waiting readers get an error rather than waiting forever
+        let _ = self.result.set(read.as_ref().map_or_else(|_| failed(), Clone::clone));
+        if let Err(panic) = read {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
+    /// Whether a reader wanting a read started at or after `since` takes this one.
+    fn serves(&self, since: Instant, now: Instant) -> bool {
+        self.started >= since || self.is_resting(now)
+    }
+
+    fn is_kept(&self, now: Instant) -> bool {
+        now.duration_since(self.started) < KEEP_READS || self.is_resting(now)
+    }
+
+    fn is_resting(&self, now: Instant) -> bool {
+        self.rest_until.get().is_some_and(|until| now < *until)
+    }
+}
+
+/// When a read that ran from `started` to `ended` stops serving readers that want a newer one.
+fn rest_until(started: Instant, ended: Instant) -> Instant {
+    let took = ended.duration_since(started);
+    if took < SLOW_READ {
+        return ended;
+    }
+    ended + (took * SLOW_READ_REST).min(MAX_REST)
 }
 
 static READS: LazyLock<Mutex<HashMap<PathBuf, SharedRead>>> = LazyLock::new(Mutex::default);
 
 /// `dir`'s status from a read that started at or after `since`, waiting for one in progress; otherwise reads it.
+/// After a slow read (see [`SLOW_READ`]) that read serves every reader for a while instead.
 /// The tree, its git folders, the hub and the project's row each want a checkout's status after the same change,
 /// and on the atlassian monorepo each read takes ~130 ms.
 pub fn shared(dir: &Path, since: Instant) -> Result<StatusRead, GitError> {
-    let (result, mine) = claim(dir, since);
+    let (read, mine) = claim(dir, since);
     if mine {
-        let read = std::panic::catch_unwind(|| read(dir));
-        let failed = || Err(GitError { operation: "read the changes".to_owned(), dir: dir.to_path_buf(), message: "the read panicked".to_owned() });
-        // waiting readers get an error rather than waiting forever
-        let _ = result.set(read.as_ref().map_or_else(|_| failed(), Clone::clone));
-        if let Err(panic) = read {
-            std::panic::resume_unwind(panic);
-        }
+        read.run(dir);
     }
-    result.wait().clone()
+    read.result.wait().clone()
 }
 
 /// The read to share, and whether the caller starts it.
-fn claim(dir: &Path, since: Instant) -> (Arc<OnceLock<Result<StatusRead, GitError>>>, bool) {
+fn claim(dir: &Path, since: Instant) -> (SharedRead, bool) {
     let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
     let now = Instant::now();
-    reads.retain(|_, read| now.duration_since(read.started) < KEEP_READS);
-    if let Some(read) = reads.get(dir).filter(|read| read.started >= since) {
-        return (read.result.clone(), false);
+    reads.retain(|_, read| read.is_kept(now));
+    if let Some(read) = reads.get(dir).filter(|read| read.serves(since, now)) {
+        return (read.clone(), false);
     }
-    let result = Arc::new(OnceLock::new());
-    reads.insert(dir.to_path_buf(), SharedRead { started: now, result: result.clone() });
-    (result, true)
+    let read = SharedRead::start(now);
+    reads.insert(dir.to_path_buf(), read.clone());
+    (read, true)
 }
 
 /// git's path bytes as a relative path, without the `/` git puts after a folder.
@@ -399,6 +473,56 @@ mod tests {
         // then
         assert!(Arc::ptr_eq(&first.changes, &shared_read.changes));
         assert_eq!((first.changes.len(), marks(&fresh.changes)), (0, vec![("?", "b.txt".to_owned())]));
+    }
+
+    #[test]
+    fn should_report_deletions_and_additions_beyond_the_rename_pair_limit() {
+        // given: 224 × 224 pairs, just over the limit, each moved file an exact rename
+        let repo = TestRepo::init();
+        let moved = 224;
+        for file in 0..moved {
+            repo.write(&format!("old/{file}.txt"), &format!("file {file}\n"));
+        }
+        repo.commit("first");
+        for file in 0..moved {
+            repo.rename(&format!("old/{file}.txt"), &format!("new-{file}.txt"));
+        }
+
+        // when
+        let changes = changes(repo.path()).expect("changes");
+
+        // then
+        let count = |mark: Mark| changes.iter().filter(|change| change.mark == mark).count();
+        assert_eq!((count(Mark::Deleted), count(Mark::Untracked), count(Mark::Renamed)), (moved, moved, 0));
+    }
+
+    #[test]
+    fn should_rest_a_slow_read_four_times_its_length_and_a_fast_one_not_at_all() {
+        // given
+        let started = Instant::now();
+        let (slow, fast, very_slow) = (Duration::from_secs(30), Duration::from_millis(200), Duration::from_secs(600));
+
+        // when
+        let rests = [slow, fast, very_slow].map(|took| rest_until(started, started + took).duration_since(started + took));
+
+        // then
+        assert_eq!(rests, [Duration::from_secs(120), Duration::ZERO, MAX_REST]);
+    }
+
+    #[test]
+    fn should_serve_a_resting_read_to_a_reader_wanting_a_newer_one_until_the_rest_ends() {
+        // given
+        let started = Instant::now();
+        let read = SharedRead::start(started);
+        let ended = started + Duration::from_secs(30);
+        read.rest_until.set(rest_until(started, ended)).expect("first end");
+
+        // when
+        let during = read.serves(ended, ended + Duration::from_secs(60));
+        let after = read.serves(ended, ended + Duration::from_secs(121));
+
+        // then
+        assert_eq!((during, after), (true, false));
     }
 
     #[test]
