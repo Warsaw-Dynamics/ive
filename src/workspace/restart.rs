@@ -1,7 +1,7 @@
-//! The Restart button: types `<script> --replace <pid>` into a terminal of its own, which later presses reuse. The
-//! script builds IVE; after a good build it sends this IVE SIGUSR1, which quits leaving the terminals running, and
-//! starts the new IVE. A failed build stays on screen in that terminal. On Windows the script runs in PowerShell and
-//! sets the event `Local\ive-replace-<pid>` in place of SIGUSR1.
+//! The Restart button: types `<script> --replace <pid>` into a terminal of its own, which later presses reuse while
+//! no other program took it. The script builds IVE; after a good build it sends this IVE SIGUSR1, which quits leaving
+//! the terminals running, and starts the new IVE. A failed build stays on screen in that terminal. On Windows the
+//! script runs in PowerShell and sets the event `Local\ive-replace-<pid>` in place of SIGUSR1.
 
 use std::path::{Path, PathBuf};
 
@@ -39,19 +39,20 @@ impl Workspace {
         self.hosted.is_some()
     }
 
-    /// Types the start script into the restart terminal, starting one when there is none. While a program runs
-    /// there (the script building), a press only shows it.
+    /// Types the start script into the restart terminal, starting one when there is none or another program
+    /// took it (Claude Code, an editor). While the build this IVE typed runs there, a press only shows it.
     fn run_restart_script(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(script) = self.restart_script.clone() else {
             return;
         };
-        let id = match self.restart_terminal.filter(|id| self.processes.get(*id).is_some()) {
-            Some(id) if self.runs_program(id) => return self.show_process(id, window, cx),
-            Some(id) => {
+        let terminal = self.restart_terminal_state();
+        let id = match (restart_press(terminal), self.restart_terminal) {
+            (Press::ShowBuild, Some(id)) => return self.show_process(id, window, cx),
+            (Press::TypeInto, Some(id)) => {
                 self.show_process(id, window, cx);
                 id
             }
-            None => match self.open_restart_terminal(&script, window, cx) {
+            _ => match self.open_restart_terminal(&script, window, cx) {
                 Some(id) => id,
                 None => return,
             },
@@ -59,6 +60,18 @@ impl Workspace {
         if let Some(tab) = self.tabs.find(|tab| tab.shows_process(id)) {
             // the shell reads it once started; the PTY holds it until then
             let _ = self.send_text_to_process(tab, &replace_command(&script, std::process::id()));
+            self.restart_typed = Some(id);
+        }
+    }
+
+    fn restart_terminal_state(&self) -> RestartTerminal {
+        let Some(id) = self.restart_terminal.filter(|id| self.processes.get(*id).is_some()) else {
+            return RestartTerminal::Missing;
+        };
+        match (self.runs_program(id), self.restart_typed == Some(id)) {
+            (false, _) => RestartTerminal::Idle,
+            (true, true) => RestartTerminal::Building,
+            (true, false) => RestartTerminal::Taken,
         }
     }
 
@@ -78,6 +91,34 @@ impl Workspace {
     fn runs_program(&self, id: ProcessId) -> bool {
         let probe = self.processes.get(id).and_then(|process| process.view.foreground());
         probe.is_some_and(|probe| probe.program_group().is_some())
+    }
+}
+
+/// The restart terminal as a press finds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RestartTerminal {
+    Missing,
+    /// the shell waits for a command
+    Idle,
+    /// a program runs that this IVE started by typing the script: the build, or a failed build's leftover
+    Building,
+    /// a program runs that this IVE did not type there (it adopted the terminal busy, or the user started one)
+    Taken,
+}
+
+/// What a press of the Restart button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Press {
+    ShowBuild,
+    TypeInto,
+    OpenNew,
+}
+
+fn restart_press(terminal: RestartTerminal) -> Press {
+    match terminal {
+        RestartTerminal::Building => Press::ShowBuild,
+        RestartTerminal::Idle => Press::TypeInto,
+        RestartTerminal::Missing | RestartTerminal::Taken => Press::OpenNew,
     }
 }
 
@@ -142,6 +183,18 @@ mod tests {
 
         // then
         assert_eq!(command, "& 'C:\\Users\\me\\it''s mine\\restart.ps1' --replace 4242\r");
+    }
+
+    #[test]
+    fn should_open_a_new_restart_terminal_when_a_program_it_did_not_type_took_the_old_one() {
+        // given
+        let terminals = [RestartTerminal::Missing, RestartTerminal::Idle, RestartTerminal::Building, RestartTerminal::Taken];
+
+        // when
+        let presses = terminals.map(restart_press);
+
+        // then
+        assert_eq!(presses, [Press::OpenNew, Press::TypeInto, Press::ShowBuild, Press::OpenNew]);
     }
 
     #[test]

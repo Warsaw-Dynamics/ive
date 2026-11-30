@@ -134,6 +134,8 @@ pub struct Workspace {
     restart_script: Option<PathBuf>,
     /// the terminal the Restart button runs the start script in, reused by later presses
     restart_terminal: Option<ProcessId>,
+    /// the restart terminal this IVE typed the start script into: a program running there is that build
+    restart_typed: Option<ProcessId>,
     tab_ownership: tab_state::TabOwnership,
     welcome_error: Option<SharedString>,
     window_drag: WindowDrag,
@@ -323,6 +325,7 @@ impl Workspace {
             transfers: Default::default(),
             restart_script: startup.restart_script.clone(),
             restart_terminal: None,
+            restart_typed: None,
             tab_ownership: tab_state::TabOwnership::Owner,
             welcome_error: None,
             window_drag: WindowDrag::default(),
