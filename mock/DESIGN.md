@@ -726,6 +726,37 @@ notification) and "Missed while closed".
   (`↻ 0 7 * * 1-5`), not in words. The terminal's first title is the name, until the shell sets its own.
 - **Open points**: whether the tree should mark a worktree with something coming; the cron in words.
 
+## Group runs (a proposal, `groups.js`)
+
+One configuration that starts several runs together, e.g. a backend and its frontend:
+
+```toml
+[group.stack]
+name = "Misc app + web"
+runs = ["app", "web"]          # run configurations of the same .run.toml
+```
+
+- Running it starts every member side by side, each after its own `before` steps (those stay rows of their own).
+  A member already running restarts. Missing values are asked once, for all members, in the Run `<name>` tab.
+- **Processes**: the group is one row with its members under it (its chevron folds them), after the terminals and
+  before the other runs. Its state adds up the members': `● 2 running`, `… starting · 1 of 2 running`,
+  `● 1 of 2 running`, `● 1 of 2 running · ✕ web exited 1`, `✕ web exited 1`, `■ stopped`. On hover it offers Restart all and
+  Stop all while a member is live, and Start all and Remove once none is. A member row keeps a run's own Restart and Stop,
+  which act on that member alone.
+- **Run configurations tab**: the group is a configuration row (`run-config.svg`), its command the members'
+  names joined by ` + `, with ▷ Run all.
+- **What a click opens**, picked in the Mock menu's "Group run" (`#tab=group&glook=switch|stack|tabs`):
+  - *One tab, switcher* (leading): a group tab with sub-tabs, one per member (run icon, name, state dot; the
+    editor tab chip a step smaller), the shown member's output below. A member row opens the tab on its sub-tab,
+    and the shown sub-tab's row is selected along with the group's row.
+  - *One tab, stacked*: every member's output, one above the other, each under its name, state and command.
+  - *A tab per member*: no group tab; the group row only folds, a member row opens that run's own tab.
+- The group tab is output only, as a run's tab is: Restart and Stop stay on the rows.
+- **Hub**: the group is a run configuration there; its state is the group's, and Enter shows it while a member runs,
+  else starts it.
+- **Open point**: a member started on its own while the group's row is there shows under the group (the mock does
+  so: a member is the latest run of its configuration), or as a run of its own.
+
 ## Removed during the design (do not implement)
 
 Layouts 1–3 (git on rows, git folder, git tab) · title bar and its run widget · terminal icon

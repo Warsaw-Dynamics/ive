@@ -1,0 +1,40 @@
+<!-- A proposal (groups.js, DESIGN.md "Group runs"): a group's tab. Output only, as a run's tab: Restart and Stop stay on
+     the rows in Processes. switch: sub-tabs, one per member with its state dot, one output shown; stack: every member's output,
+     one above the other, each under a header with its name and state. -->
+<div class="grouptab" :class="'grouptab--' + groupLook" x-data="{ get members() { return groupTabRuns(tab); } }">
+  <template x-if="groupLook !== 'stack'">
+    <div class="grouptab__bar">
+      <div class="grouptab__subtabs" role="tablist" aria-label="Member">
+        <template x-for="m in members" :key="m.key">
+          <button type="button" role="tab" class="grouptab__subtab" :class="{ 'grouptab__subtab--current': tab.sub === m.key }"
+                  :aria-selected="tab.sub === m.key" :title="m.cfg.name + ': ' + m.command + ' · ' + groupMemberState(m).text" @click="tab.sub = m.key">
+            <img class="icon" :src="icon(m.cfg.type === 'serve' ? 'file-html.svg' : 'run.svg')" alt="" />
+            <span x-text="m.cfg.name"></span>
+            <span class="grouptab__dot" :class="'grouptab__dot--' + groupMemberState(m).tone"></span>
+          </button>
+        </template>
+      </div>
+      <template x-for="m in members.filter(function (x) { return x.key === tab.sub; })" :key="m.key">
+        <span class="grouptab__meta muted" x-text="groupMemberState(m).text + ' · ' + m.command"></span>
+      </template>
+    </div>
+  </template>
+  <template x-for="m in (groupLook === 'stack' ? members : members.filter(function (x) { return x.key === tab.sub; }))" :key="m.key">
+    <div class="grouptab__pane" :class="{ 'grouptab__pane--focus': groupLook === 'stack' && tab.sub === m.key }" @click="tab.sub = m.key">
+      <template x-if="groupLook === 'stack'">
+        <div class="grouptab__head">
+          <span class="grouptab__name" x-text="m.cfg.name"></span>
+          <span class="tree__state" :class="'tree__state--' + groupMemberState(m).tone" x-text="groupMemberState(m).text"></span>
+          <span class="grouptab__meta muted" x-text="m.command"></span>
+        </div>
+      </template>
+      <div class="terminal terminal--run" x-effect="m.run && m.run.lines.length; $nextTick(() => { $el.scrollTop = $el.scrollHeight; })">
+        <template x-for="(line, i) in groupMemberLines(m)" :key="i">
+          <div class="terminal__line"><span class="terminal__text" x-text="line"></span></div>
+        </template>
+        <template x-if="m.run && m.run.state === 'running'"><div class="terminal__line muted">(running)</div></template>
+        <template x-if="m.run === null"><div class="terminal__line muted">Not started</div></template>
+      </div>
+    </div>
+  </template>
+</div>

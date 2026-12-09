@@ -159,6 +159,10 @@
     </div>
   </template>
 
+  <!-- a proposal (groups.js): a group run's tab -->
+  <template x-for="tab in (currentTab() && currentTab().kind === 'group' ? [currentTab()] : [])" :key="tab.key">
+    <div class="fill" x-include="components/checkouts/group-tab.html"></div>
+  </template>
   <template x-for="p in (currentTab() && currentTab().kind === 'projectPage' ? [project(currentTab().project)] : [])" :key="p.name">
     <div class="fill" x-include="components/checkouts/project-page.html"></div>
   </template>

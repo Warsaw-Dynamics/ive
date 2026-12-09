@@ -63,6 +63,18 @@
           <span class="menu__tick" x-text="branchLook === l.key ? '✓' : ''"></span><span class="menu__grow" x-text="l.name"></span>
         </button>
       </template>
+      <!-- DESIGN.md "Group runs": misc's [group.stack] (MiscApplication + Misc web); what a click on its row opens -->
+      <div class="menu__section">Group run</div>
+      <button class="menu__item" type="button" @click="startGroup({ co: 'atlassian@GEN-817-ive', folder: '/internal-apps/misc', key: 'stack', where: 'tab' })"
+              title="Runs misc's [group.stack] in GEN-817-ive: MiscApplication (after Build and migrate) and Misc web"><span class="menu__grow">Start Misc app + web</span></button>
+      <template x-for="l in [
+          { key: 'switch', name: 'One tab, switcher', tip: 'A group tab with one entry per member; one output at a time' },
+          { key: 'stack', name: 'One tab, stacked', tip: 'A group tab with every member\'s output, one above the other' },
+          { key: 'tabs', name: 'A tab per member', tip: 'No group tab: the group row folds, a member row opens its run\'s tab' }]" :key="l.key">
+        <button class="menu__item" type="button" :title="l.tip" @click="groupLook = l.key">
+          <span class="menu__tick" x-text="groupLook === l.key ? '✓' : ''"></span><span class="menu__grow" x-text="l.name"></span>
+        </button>
+      </template>
       <div class="menu__separator"></div>
       <a class="menu__item" href="index.html" title="The single-project mock: welcome screen, 10M lines, binary file"><span class="menu__grow">← Single-project mock</span></a>
     </div>

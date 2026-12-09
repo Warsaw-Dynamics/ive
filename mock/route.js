@@ -8,6 +8,7 @@
 //   tree    a tree node whose open state differs from its default, repeated
 //   o, g    an overview's section (<tab key>~<section>), a worktree's git view (<checkout>~<view>), repeated
 //   rlayout the run configurations tab's layout
+//   glook   what a click on a group run opens (a proposal, groups.js), when not the switcher
 //   every   the folders every worktree shows (a proposal), when not all of them
 //   hidden  the projects the tree and the hub leave out
 //   dl      the diff layout last toggled, side (inline when absent); save, closing: mock-only, read but not written
@@ -61,6 +62,7 @@
         add('page', this.settingsPage === 'Appearance' ? null : this.settingsPage);
         add('layout', this.gitLayout === 'tree' ? null : this.gitLayout);
         add('rlayout', this.runLayout === 'flat' ? null : this.runLayout);
+        add('glook', this.groupLook === 'switch' ? null : this.groupLook);
         add('gap', this.panelGap);
         add('radius', this.panelRadius);
         add('hidden', this.hiddenProjects.join(','));

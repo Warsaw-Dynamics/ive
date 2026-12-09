@@ -34,6 +34,7 @@
   // checkout's root. Keyed by folder; each checkout has the same files here. A config's output and exit code are
   // mock-only: what its run prints, and whether it ends (exits) or keeps running.
   function runCfg(key, name, command, more) { return Object.assign({ type: 'run', key: key, name: name, command: command }, more || {}); }
+  function groupCfg(key, name, runs) { return { type: 'group', key: key, name: name, runs: runs }; }
   function serveCfg(key, name, more) { return Object.assign({ type: 'serve', key: key, name: name, live_reload: true }, more); }
   var MVN_BUILD = ['[INFO] Scanning for projects...', '[INFO] Building misc 1.0-SNAPSHOT', '[INFO] BUILD SUCCESS', '[INFO] Total time:  14.212 s'];
   var RUN_FILES = {
@@ -56,7 +57,11 @@
         runCfg('app', 'MiscApplication', 'mvn spring-boot:run -Dspring-boot.run.profiles=dev', { before: ['build', 'migrate'], env: { ZOHO_SECRET: '${zoho_secret}' },
           output: ['  .   ____          _', ' /\\\\ / ___\'_ __ _ _(_)_ __  __ _', '( ( )\\___ | \'_ | \'_| | \'_ \\/ _` |', ' =========|_|==============|___/=/_/_/_/',
             'Started MiscApplication in 4.817 seconds (process running for 5.2)', 'Tomcat started on port 8080 (http) with context path \'/\''] }),
-        runCfg('ngrok', 'Misc - Ngrok', 'ngrok http 8080 --subdomain ${ngrok_subdomain}', { output: ['Session Status  online', 'Forwarding      https://kb-misc.eu.ngrok.io -> http://localhost:8080'] })
+        runCfg('ngrok', 'Misc - Ngrok', 'ngrok http 8080 --subdomain ${ngrok_subdomain}', { output: ['Session Status  online', 'Forwarding      https://kb-misc.eu.ngrok.io -> http://localhost:8080'] }),
+        runCfg('web', 'Misc web', 'npm run dev', { cwd: 'web',
+          output: ['> misc-web@0.4.0 dev', '> vite', '', '  VITE v5.4.8  ready in 412 ms', '', '  ➜  Local:   http://localhost:5173/', '  ➜  Network: use --host to expose'] }),
+        // A proposal (groups.js, DESIGN.md "Group runs"): one row that starts, restarts and stops its members together.
+        groupCfg('stack', 'Misc app + web', ['app', 'web'])
       ]
     },
     '/internal-apps/ive': {
@@ -103,6 +108,7 @@
       if (c.type === 'serve') out.push('live_reload = ' + c.live_reload);
       if (c.before) out.push('before = [' + c.before.map(tomlString).join(', ') + ']');
       if (c.env) out.push('env = { ' + Object.keys(c.env).map(function (k) { return k + ' = ' + tomlString(c.env[k]); }).join(', ') + ' }');
+      if (c.runs) out.push('runs = [' + c.runs.map(tomlString).join(', ') + ']');
       if (c.rewrites) out.push('rewrites = [' + c.rewrites.map(function (r) { return '{ from = ' + tomlString(r.from) + ', to = ' + tomlString(r.to) + ' }'; }).join(', ') + ']');
       out.push('');
     });
@@ -738,6 +744,7 @@
           if (p.get('layout')) this.gitLayout = p.get('layout');
           if (p.get('hidden')) this.hiddenProjects = p.get('hidden').split(',');
           if (p.get('rlayout')) this.runLayout = p.get('rlayout');
+          if (window.IVE_GROUPS.looks.includes(p.get('glook'))) this.groupLook = p.get('glook');
           // route.js: the whole state, as the mock last wrote it
           if (this.isRouteHash(p)) { this.restoreRoute(p); return; }
           var atl = this.project('atlassian');
@@ -761,6 +768,12 @@
             },
             // the Processes row's run configurations tab, with the runs above going
             runconfigs: function (self) { screens.runs(self); self.openRunConfigs(ive); },
+            // a proposal (groups.js): misc's app + web group started; glook=switch|stack|tabs picks the look
+            group: function (self) {
+              self.toggled.push('f:' + ive.id + '/internal-apps', 'f:' + ive.id + '/internal-apps/misc');
+              self.wallet.zoho_secret = 'mock'; self.vars.zoho_secret = { wallet: 'zoho_secret' };
+              self.startGroup({ co: ive.id, folder: '/internal-apps/misc', key: 'stack', where: 'tab' });
+            },
             // the platform project's tab: 1000 configurations in ~140 folders
             runconfigs1k: function (self) { self.openRunConfigs(self.project('platform').checkouts[0]); },
             // a proposal (dnd.js): a flat copy into dev with three conflicts
@@ -1097,7 +1110,7 @@
         // editor.rs Tab::icon_name
         tabIcon: function (tab) {
           if (tab.kind === 'console') return this.consoleIcon(this.consoleOf(tab));
-          var icons = { projectPage: 'project-folder.svg', vars: 'run-config.svg', runConfigs: 'run-config.svg', diff: 'changes.svg', commit: 'commit.svg', gitLog: 'history.svg', settings: 'settings.svg', hub: 'locate.svg', conflicts: 'warning.svg', scheduled: 'schedule.svg' };
+          var icons = { group: 'run.svg', projectPage: 'project-folder.svg', vars: 'run-config.svg', runConfigs: 'run-config.svg', diff: 'changes.svg', commit: 'commit.svg', gitLog: 'history.svg', settings: 'settings.svg', hub: 'locate.svg', conflicts: 'warning.svg', scheduled: 'schedule.svg' };
           return icons[tab.kind] || this.fileIcon(tab.title);
         },
         tabTitle: function (tab) {
@@ -1508,9 +1521,11 @@
           // folders.rs Nothing: an empty git folder stays, muted, no chevron, `· 0` (or `· no base`), why in its tooltip
           var nothing = function (tip, mark) { return { slot: true, empty: true, count: mark || '0', hint: tip }; };
           var noBase = co.base ? null : nothing('No base branch to compare with', 'no base');
+          // a started group keeps its row (Start all, Remove) also once none of its members' runs is left
+          var hasRows = processes.length > 0 || this.groupRuns.some(function (g) { return g.co === co.id; });
           var content = {
             // empty: no chevron, the slot keeps its icon in line
-            processes: { children: processes.length ? processes.map(function (c) { return self.processNode(c); }) : undefined, slot: processes.length === 0,
+            processes: { children: hasRows ? this.processNodes(co, processes) : undefined, slot: hasRows === false,
               waiting: this.waitingLabel(this.waitingIn([co.id])),
               count: processes.length || null, action: this.newTerminalAction(co),
               tab: 'rcs:' + co.id, click: function () { self.openRunConfigs(co); } },
@@ -1700,6 +1715,7 @@
         // ▷ runs it); hover: Restart and Stop while it runs, Start and Remove once exited; ▷ Run always shown before.
         // where: 'tab' (the tree) shows the run's tab once it starts; 'stay' (the run configurations tab) keeps the list shown.
         configNode: function (co, folder, cfg, where) {
+          if (cfg.type === 'group') return this.groupConfigNode(co, folder, cfg, where);
           var self = this;
           var run = this.runsOf(co.id, folder).find(function (c) { return c.key === cfg.key; }) || null;
           var live = run !== null && run.state !== 'exited';
@@ -1823,7 +1839,8 @@
           var self = this;
           var file = RUN_FILES[folder];
           var cfg = this.config(folder, key);
-          var names = (cfg.before || []).concat(key).flatMap(function (k) { return self.referenced(self.config(folder, k)); });
+          var keys = cfg.type === 'group' ? cfg.runs.flatMap(function (k) { return (self.config(folder, k).before || []).concat(k); }) : (cfg.before || []).concat(key);
+          var names = keys.flatMap(function (k) { return self.referenced(self.config(folder, k)); });
           return Array.from(new Set(names)).filter(function (n) { return file.vars[n] && self.varValue(folder, n) === undefined; });
         },
         // The command as the row shows it: built-ins and plain values filled in, secrets left as ${name}.
@@ -1841,6 +1858,7 @@
               return value === undefined ? '${' + name + '}' : fill(value);
             });
           };
+          if (cfg.type === 'group') return cfg.runs.map(function (k) { return self.config(folder, k).name; }).join(' + ');
           if (cfg.type === 'serve') return 'serve ' + (cfg.root === '.' ? folder.slice(1) : cfg.root) + ' → :' + fill(cfg.port);
           return fill(cfg.command);
         },
@@ -1908,6 +1926,7 @@
           var co = request.co;
           var folder = request.folder;
           var cfg = this.config(folder, request.key);
+          if (cfg.type === 'group') { this.startGroup(request); return; }
           var main = this.runFor(co, folder, cfg);
           this.showRun(main, request.where);
           var steps = cfg.before || [];
@@ -2150,7 +2169,7 @@
           if (source === 'branch') return co.base + ' … ' + co.label + ' + uncommitted';
           return 'commit ' + source + ' · ' + co.commits.find(function (c) { return c.sha === source; }).message;
         }
-      }, window.IVE_HUB.state(), window.IVE_HUB.methods, window.IVE_FIND.methods, window.IVE_ROUTE.state(), window.IVE_ROUTE.methods, window.IVE_MENUS.state(), window.IVE_MENUS.methods, window.IVE_DND.state(), window.IVE_DND.methods, window.IVE_IDENT.state(), window.IVE_IDENT.methods, window.IVE_SCHEDULE.state(), window.IVE_SCHEDULE.methods);
+      }, window.IVE_HUB.state(), window.IVE_HUB.methods, window.IVE_FIND.methods, window.IVE_ROUTE.state(), window.IVE_ROUTE.methods, window.IVE_MENUS.state(), window.IVE_MENUS.methods, window.IVE_DND.state(), window.IVE_DND.methods, window.IVE_IDENT.state(), window.IVE_IDENT.methods, window.IVE_SCHEDULE.state(), window.IVE_SCHEDULE.methods, window.IVE_GROUPS.state(), window.IVE_GROUPS.methods);
     });
   });
 })();

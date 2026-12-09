@@ -66,6 +66,10 @@ the IVE mock config is a static server; `lib/.run.toml` is broken on purpose (a 
 folder). A click on a worktree's Processes row opens its `Run configurations` tab (temporary, a proposal): every
 configuration in the worktree (the only place a configuration that never ran shows, with ▷ Run), Flat (by name) or Tree (by folder), with a filter and each run's state and actions.
 The tree's right edge drags to resize it.
+Group runs (a proposal, `groups.js`, DESIGN.md "Group runs"): misc's `.run.toml` has `[group.stack]`, MiscApplication
++ Misc web started together; its row in Processes holds both runs. The Mock menu's "Group run" starts it and picks
+what a click opens: one tab with sub-tabs per member, one tab with the outputs stacked, or a tab per member
+(`#tab=group&glook=switch|stack|tabs`).
 Scheduled commands (a proposal, `schedule.js`, DESIGN.md "Scheduled commands"): what agents scheduled over MCP
 comes due into a `Scheduled commands` tab, where the user reads each whole command and ticks what runs (Run selected,
 Skip selected); Settings › Scheduled lists due, coming and the last 7 days. `#tab=scheduled` opens the tab as after

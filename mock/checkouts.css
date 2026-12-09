@@ -699,3 +699,25 @@ button.card:hover { border-color: var(--accent); }
 .sched-settings__state--skipped, .sched-settings__state--cancelled { color: var(--muted); }
 .sched__always { margin: 4px 0 0; align-self: flex-start; }
 .sched__chip--unasked { color: var(--attention, #e0bb65); border-color: currentColor; }
+
+/* A proposal (groups.js, DESIGN.md "Group runs"): a group run's tab; switch: a member switcher over one output; stack:
+   every member's output under its own header. */
+.grouptab { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--term-bg); }
+.grouptab__bar { flex: none; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 4px; border-bottom: 1px solid var(--border); background: var(--sidebar); font-size: 13px; }
+/* sub-tabs: the editor tab chip (render_tab) a step smaller: 24 px, 13 px; the shown one filled and outlined */
+.grouptab__subtabs { flex: none; display: flex; align-items: center; gap: 2px; }
+.grouptab__subtab {
+  display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; font: inherit; font-size: 13px; color: var(--text);
+  background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; white-space: nowrap;
+}
+.grouptab__subtab:hover { background: var(--hover); }
+.grouptab__subtab--current, .grouptab__subtab--current:hover { background: var(--tab-active); border-color: var(--tab-active-border); }
+.grouptab__meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.grouptab__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.grouptab__dot--running { background: var(--mark-added); }
+.grouptab__dot--failed { background: var(--mark-removed); }
+.grouptab__pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.grouptab--stack .grouptab__pane + .grouptab__pane { border-top: 1px solid var(--border); }
+.grouptab__head { flex: none; display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; font-size: 13px; border-bottom: 1px solid var(--border); }
+.grouptab__name { font-weight: 600; }
+.grouptab__pane--focus .grouptab__head { box-shadow: inset 2px 0 0 var(--accent); }

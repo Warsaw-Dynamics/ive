@@ -880,12 +880,17 @@
         return this.runFolders(ids[0]).flatMap(function (folder) {
           return self.runFile(folder).configs.map(function (cfg) {
             var liveIn = function (id) { return self.liveRun(id, folder, cfg.key); };
-            var running = ids.filter(liveIn);
+            // a group (groups.js) has no run of its own: its state and Enter come from its members
+            var group = cfg.type === 'group';
+            var stateIn = group ? function (id) { return self.groupStateIn(id, folder, cfg.key); }
+              : function (id) { var live = liveIn(id); return live ? self.runStatus(live) : null; };
+            var running = ids.filter(stateIn);
             return self.hubItem(self.withChoices({
               id: 'rc:' + folder + ':' + cfg.key, icon: cfg.type === 'serve' ? 'file-html.svg' : 'run-config.svg', title: cfg.name, detail: folder.slice(1),
-              state: running.length ? self.runStatus(liveIn(running[0])) + ' in ' + running.map(function (id) { return self.label(id); }).join(', ') : null,
-              stateIn: function (id) { var live = liveIn(id); return live ? self.runStatus(live) : null; },
-              openIn: function (id) { var live = liveIn(id); if (live) self.openConsole(live); else self.requestRun(id, folder, cfg.key, 'tab'); },
+              state: running.length ? stateIn(running[0]) + ' in ' + running.map(function (id) { return self.label(id); }).join(', ') : null,
+              stateIn: stateIn,
+              openIn: group ? function (id) { self.openGroupIn(id, folder, cfg.key); }
+                : function (id) { var live = liveIn(id); if (live) self.openConsole(live); else self.requestRun(id, folder, cfg.key, 'tab'); },
               previewIn: function (id) {
                 var co = self.checkout(id);
                 var live = liveIn(id);
