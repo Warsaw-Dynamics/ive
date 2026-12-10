@@ -12,7 +12,7 @@ test-support = []
 [dependencies]
 # Zed's gpui with our fixes (Warsaw-Dynamics/pgui, branch zed-main: a snapshot of Zed plus one commit each).
 # gpui is Apache-2.0.
-gpui = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "61cbe158050951a42a4394dfc56721457452b545" }
+gpui = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "863943607d15568b7eb9fad3c4c64a6ed5f75bb9" }
 # line diffs for the change markers (histogram); Apache-2.0
 imara-diff = "=0.2.0"
 memchr = "2.8"
@@ -86,5 +86,5 @@ cc = "1.8.0"
 
 [dev-dependencies]
 # gpui's test app, for driving panels in unit tests
-gpui = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "61cbe158050951a42a4394dfc56721457452b545", features = ["test-support"] }
+gpui = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "863943607d15568b7eb9fad3c4c64a6ed5f75bb9", features = ["test-support"] }
 tempfile = "3"

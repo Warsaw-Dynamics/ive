@@ -30,8 +30,8 @@ getrandom = "0.4.3"
 git2 = { version = "0.21.0", default-features = false }
 # Zed's gpui with our fixes (Warsaw-Dynamics/pgui, branch zed-main: a snapshot of Zed plus one commit each).
 # gpui is Apache-2.0.
-gpui = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "61cbe158050951a42a4394dfc56721457452b545" }
-gpui_platform = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "61cbe158050951a42a4394dfc56721457452b545", features = ["font-kit", "wayland", "x11"] }
+gpui = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "863943607d15568b7eb9fad3c4c64a6ed5f75bb9" }
+gpui_platform = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "863943607d15568b7eb9fad3c4c64a6ed5f75bb9", features = ["font-kit", "wayland", "x11"] }
 # scheduled commands: RFC 3339 times and the cron in local time; the version gpui already builds
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 # the code view: syntax highlighting and colour keys
@@ -89,7 +89,7 @@ signal-hook = "0.4"
 keyring = { version = "3.6.3", features = ["apple-native"] }
 # Metal shaders compiled at startup: building them ahead needs the `metal` tool of a full Xcode, not just the Command
 # Line Tools
-gpui_platform = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "61cbe158050951a42a4394dfc56721457452b545", features = ["runtime_shaders"] }
+gpui_platform = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "863943607d15568b7eb9fad3c4c64a6ed5f75bb9", features = ["runtime_shaders"] }
 
 [target.'cfg(windows)'.dependencies]
 # Print Screen puts a bitmap on the clipboard, saved as PNG when pasted
@@ -106,7 +106,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Stora
 [dev-dependencies]
 codeview = { path = "codeview", features = ["test-support"] }
 # gpui's test app, for driving a file tab's saves in unit tests
-gpui = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "61cbe158050951a42a4394dfc56721457452b545", features = ["test-support"] }
+gpui = { git = "https://github.com/Warsaw-Dynamics/pgui.git", rev = "863943607d15568b7eb9fad3c4c64a6ed5f75bb9", features = ["test-support"] }
 tempfile = "3"
 
 # Dependencies (memchr, gpui's renderer) are unusably slow unoptimised: opening a 10M-line file took
